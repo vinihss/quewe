@@ -69,6 +69,7 @@ func (s *Service) processOne(ctx context.Context, tsk task.Definition, now time.
 			// recovery: create one execution with scheduled_for = original nextRun (delayed), then advance
 			exec := execution.Execution{
 				ID:           s.d.IDGen.New(),
+				OwnerID:      tsk.OwnerID,
 				TaskID:       tsk.ID,
 				Status:       execution.StatusQueued,
 				Attempt:      1,
@@ -85,6 +86,7 @@ func (s *Service) processOne(ctx context.Context, tsk task.Definition, now time.
 		// create execution
 		exec := execution.Execution{
 			ID:           s.d.IDGen.New(),
+			OwnerID:      tsk.OwnerID,
 			TaskID:       tsk.ID,
 			Status:       execution.StatusQueued,
 			Attempt:      1,

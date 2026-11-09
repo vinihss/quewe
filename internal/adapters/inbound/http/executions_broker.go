@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -40,7 +41,8 @@ type FinishInput struct {
 }
 
 func (h *ExecutionsBrokerHandler) finish(w http.ResponseWriter, r *http.Request) {
-	_, err := h.principal(r)
+	ctx := contextWithRequest(r.Context(), r)
+	_, err := h.principal(ctx)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -52,7 +54,7 @@ func (h *ExecutionsBrokerHandler) finish(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	in := consuming.FinishInput{ExecutionID: id, LeaseGeneration: req.LeaseGeneration, Result: consuming.FinishResult{Success: req.Success, InlineBody: req.InlineBody, ArtifactURI: req.ArtifactURI}}
-	if err := h.consuming.Finish(r.Context(), in); err != nil {
+	if err := h.consuming.Finish(ctx, in); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -60,7 +62,8 @@ func (h *ExecutionsBrokerHandler) finish(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *ExecutionsBrokerHandler) renew(w http.ResponseWriter, r *http.Request) {
-	_, err := h.principal(r)
+	ctx := contextWithRequest(r.Context(), r)
+	_, err := h.principal(ctx)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -76,7 +79,7 @@ func (h *ExecutionsBrokerHandler) renew(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, fmt.Errorf("%w: invalid lease_expires_at", errInvalidBody))
 		return
 	}
-	err = h.leasing.Renew(r.Context(), leasing.RenewInput{ExecutionID: id, LeaseGeneration: req.LeaseGeneration, NewExpiry: exp})
+	err = h.leasing.Renew(ctx, leasing.RenewInput{ExecutionID: id, LeaseGeneration: req.LeaseGeneration, NewExpiry: exp})
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -85,7 +88,8 @@ func (h *ExecutionsBrokerHandler) renew(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *ExecutionsBrokerHandler) ack(w http.ResponseWriter, r *http.Request) {
-	_, err := h.principal(r)
+	ctx := contextWithRequest(r.Context(), r)
+	_, err := h.principal(ctx)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -96,7 +100,7 @@ func (h *ExecutionsBrokerHandler) ack(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	err = h.consuming.Ack(r.Context(), consuming.AckInput{ExecutionID: id, LeaseGeneration: req.LeaseGeneration})
+	err = h.consuming.Ack(ctx, consuming.AckInput{ExecutionID: id, LeaseGeneration: req.LeaseGeneration})
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -105,7 +109,8 @@ func (h *ExecutionsBrokerHandler) ack(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ExecutionsBrokerHandler) nack(w http.ResponseWriter, r *http.Request) {
-	_, err := h.principal(r)
+	ctx := contextWithRequest(r.Context(), r)
+	_, err := h.principal(ctx)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -116,7 +121,7 @@ func (h *ExecutionsBrokerHandler) nack(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	err = h.consuming.Nack(r.Context(), consuming.NackInput{ExecutionID: id, LeaseGeneration: req.LeaseGeneration, Error: consuming.ExecutionError{Code: req.ErrorCode, Message: req.ErrorMessage}, Retryable: req.Retryable})
+	err = h.consuming.Nack(ctx, consuming.NackInput{ExecutionID: id, LeaseGeneration: req.LeaseGeneration, Error: consuming.ExecutionError{Code: req.ErrorCode, Message: req.ErrorMessage}, Retryable: req.Retryable})
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -125,22 +130,23 @@ func (h *ExecutionsBrokerHandler) nack(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ExecutionsBrokerHandler) cancel(w http.ResponseWriter, r *http.Request) {
-	_, err := h.auth.Resolve(r.Context())
+	ctx := contextWithRequest(r.Context(), r)
+	_, err := h.auth.Resolve(ctx)
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
 	in := consuming.CancelInput{ExecutionID: id}
-	if err := h.consuming.Cancel(r.Context(), in); err != nil {
+	if err := h.consuming.Cancel(ctx, in); err != nil {
 		writeError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *ExecutionsBrokerHandler) principal(r *http.Request) (auth.Principal, error) {
-	p, err := h.auth.Resolve(r.Context())
+func (h *ExecutionsBrokerHandler) principal(ctx context.Context) (auth.Principal, error) {
+	p, err := h.auth.Resolve(ctx)
 	if err != nil {
 		return auth.Principal{}, err
 	}

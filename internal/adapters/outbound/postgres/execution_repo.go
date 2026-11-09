@@ -21,7 +21,7 @@ func NewExecutionRepository(pool *pgxpool.Pool) *ExecutionRepository {
 func (r *ExecutionRepository) Create(ctx context.Context, exec execution.Execution) error {
 	_, err := r.pool.Exec(ctx,
 		`INSERT INTO executions (id, owner_id, task_id, status, attempt, max_attempts, scheduled_for, worker_id, started_at, finished_at, cancel_requested_at, redrive_count, result_ref, error_code, error_message, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), now())`,
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now(), now())`,
 		exec.ID, exec.OwnerID, exec.TaskID, exec.Status, exec.Attempt, exec.MaxAttempts, exec.ScheduledFor, exec.WorkerID, exec.StartedAt, exec.FinishedAt, exec.CancelRequestedAt, exec.RedriveCount, exec.ResultRef, exec.ErrorCode, exec.ErrorMessage)
 	return err
 }
@@ -119,7 +119,7 @@ func (r *ExecutionRepository) UpdateStatus(ctx context.Context, execID string, s
 
 func (r *ExecutionRepository) SetResult(ctx context.Context, execID string, resultRef *string, errorCode, errorMessage *string) error {
 	_, err := r.pool.Exec(ctx,
-		`UPDATE executions SET result_ref = $1, error_code = $2, error_message = $3, updated_at = now() WHERE id = $3`, resultRef, errorCode, errorMessage, execID)
+		`UPDATE executions SET result_ref = $1, error_code = $2, error_message = $3, updated_at = now() WHERE id = $4`, resultRef, errorCode, errorMessage, execID)
 	return err
 }
 

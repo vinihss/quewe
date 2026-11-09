@@ -76,6 +76,11 @@ func (s *Service) Consume(ctx context.Context, in ConsumeInput) (ConsumeOutput, 
 		if err != nil {
 			return ConsumeOutput{}, apperr.Wrap(apperr.CodeNotFound, "execution", err)
 		}
+		// Mark execution as running for the reserved lease.
+		if ex.Status == execution.StatusQueued || ex.Status == execution.StatusRetrying {
+			_ = s.exec.UpdateStatus(ctx, m.ExecutionID, execution.StatusRunning, ex.Status)
+			_ = s.exec.SetWorker(ctx, m.ExecutionID, in.WorkerID, m.Attempts, m.LeaseGeneration)
+		}
 		tdef, err := s.tasks.GetByTaskID(ctx, ex.TaskID)
 		if err != nil {
 			return ConsumeOutput{}, apperr.Wrap(apperr.CodeNotFound, "task", err)
@@ -90,7 +95,7 @@ func (s *Service) Consume(ctx context.Context, in ConsumeInput) (ConsumeOutput, 
 			TaskID:          ex.TaskID,
 			Type:            tdef.Type,
 			Capability:      m.Capability,
-			Attempt:         ex.Attempt,
+			Attempt:         m.Attempts,
 			MaxAttempts:     ex.MaxAttempts,
 			LeaseGeneration: m.LeaseGeneration,
 			LeaseExpiresAt:  leaseExp,

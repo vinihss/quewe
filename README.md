@@ -16,23 +16,8 @@ make test-race    # tests with race detector
 make arch-check   # validates dependency rules
 ```
 
-Full documentation is in [`docs/`](docs/README.md). The navigation hub is `docs/README.md`.
-
-| Document | Content |
-| --- | --- |
-| [Overview](docs/visao-geral.md) | what the service does and how to run it |
-| [Architecture](docs/arquitetura.md) | layers, dependencies, and flow |
-| [Structure](docs/estrutura.md) | where each type of code lives |
-| [Domain](docs/dominio.md) | aggregates and invariants |
-| [API](docs/api.md) | routes, errors, and contracts |
-| [Data](docs/dados.md) | tables, migrations, and transactions |
-| [Configuration](docs/configuracao.md) | environment variables |
-| [Operations](docs/operacao.md) | build, deploy, and health |
-| [Tests](docs/testes.md) | what to test in each layer |
-| [Decisions](docs/decisoes.md) | architectural decisions |
-
 ## How it works (integrated components)
-
+    
 ```text
                                     ┌──────────────────────────────────────────────┐
                                     │                  quewe service               │

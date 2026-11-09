@@ -37,7 +37,7 @@ func setupDB(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatalf("pgxpool: %v", err)
 	}
-	for _, f := range []string{"0001_init.up.sql", "0002_broker.up.sql"} {
+	for _, f := range []string{"0001_init.up.sql", "0002_broker.up.sql", "0003_groups.up.sql", "0004_executions_align.up.sql"} {
 		data, err := os.ReadFile("../../migrations/" + f)
 		if err != nil {
 			continue
@@ -45,7 +45,7 @@ func setupDB(t *testing.T) *pgxpool.Pool {
 		_, _ = pool.Exec(context.Background(), string(data))
 	}
 	t.Cleanup(func() { pool.Close() })
-	_, _ = pool.Exec(context.Background(), "TRUNCATE TABLE tasks, executions, queue_messages, workers, schedules CASCADE")
+	_, _ = pool.Exec(context.Background(), "TRUNCATE TABLE group_members, task_groups, worker_capabilities, queue_messages, executions, task_schedules, tasks, workers CASCADE")
 	return pool
 }
 

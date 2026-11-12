@@ -1,0 +1,17 @@
+{
+  "name": "quewe-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server for interacting with quewe (task scheduler/executor)",
+  "bin": {
+    "quewe-mcp": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "bun run src/index.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "zod": "^3.23.8"
+  }
+}

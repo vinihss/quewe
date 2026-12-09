@@ -2,7 +2,6 @@ package consuming
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/vinihss/quewe/services/quewe/internal/application/apperr"
@@ -119,17 +118,27 @@ type ResultRef struct {
 	ArtifactURI *string
 }
 
+func resultRef(inline, artifact *string) *string {
+	if artifact != nil && *artifact != "" {
+		return artifact
+	}
+	if inline != nil && *inline != "" {
+		return inline
+	}
+	return nil
+}
+
 func (s *Service) Ack(ctx context.Context, in AckInput) error {
 	ex, err := s.exec.GetByExecutionID(ctx, in.ExecutionID)
 	if err != nil {
 		return apperr.Wrap(apperr.CodeNotFound, "execution", err)
 	}
-	if ex.Status == execution.StatusCompleted {
-		// idempotent if same result
+	if ex.Status == execution.StatusCompleted || ex.Status == execution.StatusFailed || ex.Status == execution.StatusCancelled {
 		return nil
 	}
-	if err := s.exec.SetResult(ctx, in.ExecutionID, in.Result.InlineBody, nil, nil); err != nil {
-		// ignore; still update status
+	ref := resultRef(in.Result.InlineBody, in.Result.ArtifactURI)
+	if err := s.exec.SetResult(ctx, in.ExecutionID, ref, nil, nil); err != nil {
+		return apperr.Wrap(apperr.CodeInternal, "set result", err)
 	}
 	if err := s.queue.Ack(ctx, in.ExecutionID, in.LeaseGeneration); err != nil {
 		return apperr.Wrap(apperr.CodeLeaseExpired, "ack lease", err)
@@ -137,14 +146,15 @@ func (s *Service) Ack(ctx context.Context, in AckInput) error {
 	if err := s.exec.UpdateStatus(ctx, in.ExecutionID, execution.StatusCompleted, execution.StatusRunning); err != nil {
 		return apperr.Wrap(apperr.CodeInvalidTransition, "ack status", err)
 	}
-	_ = ex
 	return nil
 }
 
 type FinishResult struct {
-	InlineBody  *string
-	ArtifactURI *string
-	Success     bool
+	InlineBody   *string
+	ArtifactURI  *string
+	Success      bool
+	ErrorCode    *string
+	ErrorMessage *string
 }
 
 type FinishInput struct {
@@ -158,29 +168,32 @@ func (s *Service) Finish(ctx context.Context, in FinishInput) error {
 	if err != nil {
 		return apperr.Wrap(apperr.CodeNotFound, "execution", err)
 	}
-	if ex.Status == execution.StatusCompleted {
+	if ex.Status == execution.StatusCompleted || ex.Status == execution.StatusFailed || ex.Status == execution.StatusCancelled {
 		return nil
 	}
+	ref := resultRef(in.Result.InlineBody, in.Result.ArtifactURI)
 	if !in.Result.Success {
-		ec, em := parseErrorCode("error_code"), parseErrorMessage("error_message")
-		_ = s.exec.SetResult(ctx, in.ExecutionID, in.Result.ArtifactURI, ec, em)
-		_ = s.exec.UpdateStatus(ctx, in.ExecutionID, execution.StatusFailed, execution.StatusRunning)
-	} else {
-		inline, _ := in.Result.InlineBody, in.Result.ArtifactURI
-		_ = s.exec.SetResult(ctx, in.ExecutionID, inline, nil, nil)
-		_ = s.queue.Ack(ctx, in.ExecutionID, in.LeaseGeneration)
-		_ = s.exec.UpdateStatus(ctx, in.ExecutionID, execution.StatusCompleted, execution.StatusRunning)
+		if err := s.exec.SetResult(ctx, in.ExecutionID, ref, in.Result.ErrorCode, in.Result.ErrorMessage); err != nil {
+			return apperr.Wrap(apperr.CodeInternal, "set result", err)
+		}
+		if err := s.queue.Ack(ctx, in.ExecutionID, in.LeaseGeneration); err != nil {
+			return apperr.Wrap(apperr.CodeLeaseExpired, "finish lease", err)
+		}
+		if err := s.exec.UpdateStatus(ctx, in.ExecutionID, execution.StatusFailed, execution.StatusRunning); err != nil {
+			return apperr.Wrap(apperr.CodeInvalidTransition, "finish status", err)
+		}
+		return nil
 	}
-	_ = ex
+	if err := s.exec.SetResult(ctx, in.ExecutionID, ref, nil, nil); err != nil {
+		return apperr.Wrap(apperr.CodeInternal, "set result", err)
+	}
+	if err := s.queue.Ack(ctx, in.ExecutionID, in.LeaseGeneration); err != nil {
+		return apperr.Wrap(apperr.CodeLeaseExpired, "finish lease", err)
+	}
+	if err := s.exec.UpdateStatus(ctx, in.ExecutionID, execution.StatusCompleted, execution.StatusRunning); err != nil {
+		return apperr.Wrap(apperr.CodeInvalidTransition, "finish status", err)
+	}
 	return nil
-}
-
-func parseErrorCode(code string) *string {
-	return &code
-}
-
-func parseErrorMessage(msg string) *string {
-	return &msg
 }
 
 type ExecutionError struct {
@@ -200,14 +213,31 @@ func (s *Service) Nack(ctx context.Context, in NackInput) error {
 	if err != nil {
 		return apperr.Wrap(apperr.CodeNotFound, "execution", err)
 	}
-	if in.Retryable && ex.Attempt < ex.MaxAttempts {
-		_ = s.exec.UpdateStatus(ctx, in.ExecutionID, execution.StatusRetrying, execution.StatusRunning)
-		_ = s.queue.Nack(ctx, in.ExecutionID, in.LeaseGeneration)
+	if ex.Status == execution.StatusCompleted || ex.Status == execution.StatusFailed || ex.Status == execution.StatusCancelled || ex.Status == execution.StatusDeadLetter {
 		return nil
 	}
-	_ = s.exec.UpdateStatus(ctx, in.ExecutionID, execution.StatusFailed, execution.StatusRunning)
-	_ = s.queue.Nack(ctx, in.ExecutionID, in.LeaseGeneration)
-	_ = errors.New("")
+	if in.Retryable && ex.Attempt < ex.MaxAttempts {
+		if in.Error.Code != "" || in.Error.Message != "" {
+			code, msg := in.Error.Code, in.Error.Message
+			_ = s.exec.SetResult(ctx, in.ExecutionID, nil, &code, &msg)
+		}
+		_ = s.exec.UpdateStatus(ctx, in.ExecutionID, execution.StatusRetrying, execution.StatusRunning)
+		if err := s.queue.Nack(ctx, in.ExecutionID, in.LeaseGeneration); err != nil {
+			return apperr.Wrap(apperr.CodeLeaseExpired, "nack lease", err)
+		}
+		return nil
+	}
+	// terminal failure: persist error and complete queue message (do not requeue)
+	if in.Error.Code != "" || in.Error.Message != "" {
+		code, msg := in.Error.Code, in.Error.Message
+		_ = s.exec.SetResult(ctx, in.ExecutionID, nil, &code, &msg)
+	}
+	if err := s.queue.Ack(ctx, in.ExecutionID, in.LeaseGeneration); err != nil {
+		return apperr.Wrap(apperr.CodeLeaseExpired, "nack terminal lease", err)
+	}
+	if err := s.exec.UpdateStatus(ctx, in.ExecutionID, execution.StatusFailed, execution.StatusRunning); err != nil {
+		return apperr.Wrap(apperr.CodeInvalidTransition, "nack terminal status", err)
+	}
 	return nil
 }
 
@@ -229,8 +259,9 @@ func (s *Service) Cancel(ctx context.Context, in CancelInput) error {
 	}
 	if ex.Status == execution.StatusRunning {
 		now := s.clock.Now()
-		ex.CancelRequestedAt = &now
-		// best-effort: no status change
+		if err := s.exec.RequestCancel(ctx, in.ExecutionID, now); err != nil {
+			return apperr.Wrap(apperr.CodeInternal, "request cancel", err)
+		}
 		return nil
 	}
 	return apperr.New(apperr.CodeInvalidTransition, "cannot cancel")

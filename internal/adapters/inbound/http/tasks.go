@@ -21,6 +21,9 @@ type TaskService interface {
 	CreateTask(ctx context.Context, in apptasks.CreateTaskInput) (task.Definition, error)
 	GetTask(ctx context.Context, in apptasks.GetTaskInput) (task.Definition, error)
 	ListTasks(ctx context.Context, in apptasks.ListTasksInput) (repositories.TaskPage, error)
+	SetEnabled(ctx context.Context, ownerID, id string, enabled bool) (task.Definition, error)
+	DeleteTask(ctx context.Context, ownerID, id string) error
+	UpdateTask(ctx context.Context, ownerID, id string, name *string, description *string, payload []byte, enabled *bool) (task.Definition, error)
 }
 
 // TasksHandler handles task CRUD HTTP endpoints.
@@ -40,6 +43,9 @@ func (h *TasksHandler) Register(api *http.ServeMux) {
 	api.HandleFunc("POST /tasks", h.createTask)
 	api.HandleFunc("GET /tasks", h.listTasks)
 	api.HandleFunc("GET /tasks/{id}", h.getTask)
+	api.HandleFunc("PATCH /tasks/{id}", h.patchTask)
+	api.HandleFunc("PUT /tasks/{id}", h.putTask)
+	api.HandleFunc("DELETE /tasks/{id}", h.deleteTask)
 }
 
 func (h *TasksHandler) principal(r *http.Request) (auth.Principal, error) {
@@ -119,6 +125,95 @@ func (h *TasksHandler) getTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, taskToResponse(def))
+}
+
+func (h *TasksHandler) patchTask(w http.ResponseWriter, r *http.Request) {
+	p, err := h.principal(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, r, fmt.Errorf("%w: task id is required", errInvalidBody))
+		return
+	}
+	var req struct {
+		Enabled  *bool     `json:"enabled,omitempty"`
+		Name     *string   `json:"name,omitempty"`
+		Payload  json.RawMessage `json:"payload,omitempty"`
+	}
+	if err := decodeJSON(w, r, &req, maxJSONBodyBytes); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	// If enabled is provided, toggle it (original behavior)
+	if req.Enabled != nil {
+		def, err := h.svc.SetEnabled(r.Context(), p.ID, id, *req.Enabled)
+		if err != nil {
+			writeError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, taskToResponse(def))
+		return
+	}
+	// Otherwise, update name and/or payload
+	var payload []byte
+	if len(req.Payload) > 0 {
+		payload = append([]byte(nil), req.Payload...)
+	}
+	def, err := h.svc.UpdateTask(r.Context(), p.ID, id, req.Name, nil, payload, nil)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, taskToResponse(def))
+}
+
+func (h *TasksHandler) updateTask(w http.ResponseWriter, r *http.Request, id string) {
+	p, err := h.principal(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	id = strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, r, fmt.Errorf("%w: task id is required", errInvalidBody))
+		return
+	}
+	var req struct {
+		Name        *string `json:"name,omitempty"`
+		Description *string `json:"description,omitempty"`
+		Payload     []byte  `json:"payload,omitempty"`
+		Enabled     *bool   `json:"enabled,omitempty"`
+	}
+	if err := decodeJSON(w, r, &req, maxJSONBodyBytes); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	def, err := h.svc.UpdateTask(r.Context(), p.ID, id, req.Name, req.Description, req.Payload, req.Enabled)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, taskToResponse(def))
+}
+
+	p, err := h.principal(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, r, fmt.Errorf("%w: task id is required", errInvalidBody))
+		return
+	}
+	if err := h.svc.DeleteTask(r.Context(), p.ID, id); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *TasksHandler) listTasks(w http.ResponseWriter, r *http.Request) {

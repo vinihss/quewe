@@ -17,4 +17,4 @@ COPY --from=build /out/quewe /quewe
 EXPOSE 8080
 USER nonroot:nonroot
 
-ENTRYPOINT ["/quewe"]
+ENTRYPOINT ["/quewe", "server"]

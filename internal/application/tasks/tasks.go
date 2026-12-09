@@ -194,6 +194,56 @@ type ListTasksInput struct {
 	Cursor  string
 }
 
+func (s *Service) SetEnabled(ctx context.Context, ownerID, id string, enabled bool) (task.Definition, error) {
+	if strings.TrimSpace(ownerID) == "" {
+		return task.Definition{}, apperr.Validatestion("owner_id is required")
+	}
+	if strings.TrimSpace(id) == "" {
+		return task.Definition{}, apperr.Validatestion("task id is required")
+	}
+	def, err := s.repo.SetEnabled(ctx, ownerID, id, enabled)
+	if err != nil {
+		if errors.Is(err, repositories.ErrNotFound) {
+			return task.Definition{}, apperr.NotFound("task not found")
+		}
+		return task.Definition{}, apperr.Wrap(apperr.CodeInternal, "set task enabled", err)
+	}
+	return def, nil
+}
+
+func (s *Service) UpdateTask(ctx context.Context, ownerID, id string, name *string, description *string, payload []byte, enabled *bool) (task.Definition, error) {
+	if strings.TrimSpace(ownerID) == "" {
+		return task.Definition{}, apperr.Validatestion("owner_id is required")
+	}
+	if strings.TrimSpace(id) == "" {
+		return task.Definition{}, apperr.Validatestion("task id is required")
+	}
+	def, err := s.repo.UpdateTask(ctx, ownerID, id, name, description, payload, enabled)
+	if err != nil {
+		if errors.Is(err, repositories.ErrNotFound) {
+			return task.Definition{}, apperr.NotFound("task not found")
+		}
+		return task.Definition{}, apperr.Wrap(apperr.CodeInternal, "update task", err)
+	}
+	return def, nil
+}
+
+func (s *Service) DeleteTask(ctx context.Context, ownerID, id string) error {
+	if strings.TrimSpace(ownerID) == "" {
+		return apperr.Validatestion("owner_id is required")
+	}
+	if strings.TrimSpace(id) == "" {
+		return apperr.Validatestion("task id is required")
+	}
+	if err := s.repo.SoftDelete(ctx, ownerID, id); err != nil {
+		if errors.Is(err, repositories.ErrNotFound) {
+			return apperr.NotFound("task not found")
+		}
+		return apperr.Wrap(apperr.CodeInternal, "delete task", err)
+	}
+	return nil
+}
+
 func (s *Service) ListTasks(ctx context.Context, in ListTasksInput) (repositories.TaskPage, error) {
 	if strings.TrimSpace(in.OwnerID) == "" {
 		return repositories.TaskPage{}, apperr.Validatestion("owner_id is required")

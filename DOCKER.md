@@ -9,14 +9,20 @@ cd services/quewe
 docker compose up -d --build
 ```
 
-The service is available at `http://localhost:8081` (mapped from container port 8080).
+The API is available at `http://localhost:8087` (mapped from container port 8080)
+and the web panel at `http://localhost:8088`.
 
 ## Services
 
 | Service | Port | Description |
 | --- | --- | --- |
 | `db` | 5432 | PostgreSQL 16 + pgvector |
-| `quewe` | 8081 (host) → 8080 (container) | quewe service (Go) |
+| `quewe` | 8087 (host) → 8080 (container) | quewe service (Go) |
+| `web` | 8088 (host) → 80 (container) | Web panel (React SPA served by nginx) |
+
+The `web` container proxies `/api`, `/healthz`, `/readyz`, and `/metrics` to the
+`quewe` service, so the panel works same-origin without extra configuration.
+Host ports can be changed with `HOST_PORT` (API) and `WEB_PORT` (panel).
 
 ## Environment variables (quewe)
 

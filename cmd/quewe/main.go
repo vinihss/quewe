@@ -1,45 +1,46 @@
-// Command quewe is the process entrypoint.
-//
-// Guide rule (F1): main.go only loads configuration, wires the application,
-// handles signals, and delegates the lifecycle. No business logic here.
 package main
 
 import (
-	"context"
-	"log/slog"
+	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
+	"path/filepath"
 
-	"github.com/vinihss/quewe/services/quewe/internal/infrastructure/app"
-	"github.com/vinihss/quewe/services/quewe/internal/infrastructure/config"
-	"github.com/vinihss/quewe/services/quewe/internal/infrastructure/logging"
+	"github.com/vinihss/quewe/services/quewe/internal/tui"
 )
 
 func main() {
-	if err := run(); err != nil {
-		slog.Error("startup failed", "error", err)
-		os.Exit(1)
-	}
-}
-
-func run() error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
+	// Compatibilidade: se invocado como quewe-worker/quewe-cli (symlink/cópia), ajusta o modo.
+	switch filepath.Base(os.Args[0]) {
+	case "quewe-worker":
+		runWorker(os.Args[1:])
+		return
+	case "quewe-cli":
+		runCLI(os.Args[1:])
+		return
 	}
 
-	logger := logging.New("quewe", cfg.LogLevel)
-	slog.SetDefault(logger)
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	application, err := app.New(ctx, cfg, logger)
-	if err != nil {
-		return err
+	if len(os.Args) < 2 {
+		if err := tui.Run(); err != nil {
+			fmt.Fprintln(os.Stderr, "tui:", err)
+			os.Exit(1)
+		}
+		return
 	}
-	defer application.Close()
 
-	return application.Run(ctx)
+	switch os.Args[1] {
+	case "server":
+		if err := runServer(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "server:", err)
+			os.Exit(1)
+		}
+	case "worker":
+		runWorker(os.Args[2:])
+	case "web", "panel":
+		runWeb(os.Args[2:])
+	case "help", "-h", "--help":
+		printRootUsage()
+	default:
+		// raiz = CLI (quewe health, quewe tasks, ...)
+		runCLI(os.Args[1:])
+	}
 }

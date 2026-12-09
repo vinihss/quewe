@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/vinihss/quewe/services/quewe/internal/application/leasing"
+	appscheduling "github.com/vinihss/quewe/services/quewe/internal/application/scheduling"
 	"github.com/vinihss/quewe/services/quewe/internal/infrastructure/clock"
 	"github.com/vinihss/quewe/services/quewe/internal/infrastructure/config"
 	"github.com/vinihss/quewe/services/quewe/internal/infrastructure/id"
@@ -26,16 +27,19 @@ type Dependencies struct {
 	Clock  clock.System
 	IDs    id.Random
 
-	Tasks      repositories.TaskRepository
-	Executions repositories.ExecutionRepository
-	Queue      repositories.QueueRepository
-	Workers    repositories.WorkerRepository
-	Groups     repositories.GroupRepository
-	Pool       *pgxpool.Pool
-	Ready      func(context.Context) error
-	Cron       portschedule.NextRunCalculator // nil until ADR-003 calculator wired
-	Auth       portauth.Resolver
-	Leasing    *leasing.Service
+	Tasks            repositories.TaskRepository
+	Executions       repositories.ExecutionRepository
+	Queue            repositories.QueueRepository
+	Workers          repositories.WorkerRepository
+	Groups           repositories.GroupRepository
+	Schedules        repositories.ScheduleRepository
+	CapabilitiesRepo repositories.CapabilityRepository
+	Pool             *pgxpool.Pool
+	Ready            func(context.Context) error
+	Cron             portschedule.NextRunCalculator
+	Auth             portauth.Resolver
+	Leasing          *leasing.Service
+	Scheduler        *appscheduling.Service
 }
 
 // Feature registers one feature on the versioned API mux.

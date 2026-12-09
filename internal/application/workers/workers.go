@@ -12,11 +12,16 @@ import (
 type Service struct {
 	repo  repositories.WorkerRepository
 	exec  repositories.ExecutionRepository
+	caps  repositories.CapabilityRepository
 	clock portclock.Clock
 }
 
-func NewService(w repositories.WorkerRepository, e repositories.ExecutionRepository, c portclock.Clock) *Service {
-	return &Service{repo: w, exec: e, clock: c}
+func NewService(w repositories.WorkerRepository, e repositories.ExecutionRepository, c portclock.Clock, caps ...repositories.CapabilityRepository) *Service {
+	s := &Service{repo: w, exec: e, clock: c}
+	if len(caps) > 0 {
+		s.caps = caps[0]
+	}
+	return s
 }
 
 type RegisterInput struct {
@@ -40,19 +45,33 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) error {
 }
 
 type HeartbeatInput struct {
-	WorkerID string
-	Metrics  map[string]any
+	WorkerID                string
+	Metrics                 map[string]any
+	CapabilityCatalogVersion string
 }
 
 type HeartbeatOutput struct {
-	CancelRequested []string
+	CancelRequested         []string
+	CapabilityCatalogVersion string
+	SyncCapabilities        bool
 }
 
 func (s *Service) Heartbeat(ctx context.Context, in HeartbeatInput) (HeartbeatOutput, error) {
 	if err := s.repo.Heartbeat(ctx, in.WorkerID, s.clock.Now(), in.Metrics); err != nil {
 		return HeartbeatOutput{}, apperr.Wrap(apperr.CodeInternal, "heartbeat", err)
 	}
-	return HeartbeatOutput{}, nil
+	ids, err := s.exec.ListRunningCancelRequestedByWorker(ctx, in.WorkerID)
+	if err != nil {
+		return HeartbeatOutput{}, apperr.Wrap(apperr.CodeInternal, "cancel requested", err)
+	}
+	out := HeartbeatOutput{CancelRequested: ids}
+	if s.caps != nil {
+		if v, err := s.caps.CatalogVersion(ctx); err == nil {
+			out.CapabilityCatalogVersion = v
+			out.SyncCapabilities = v != "" && v != in.CapabilityCatalogVersion
+		}
+	}
+	return out, nil
 }
 
 type DrainInput struct {

@@ -43,7 +43,7 @@ func (r *TaskRepository) Create(ctx context.Context, def task.Definition) error 
 }
 
 func (r *TaskRepository) GetByID(ctx context.Context, ownerID, id string) (task.Definition, error) {
-	row := r.pool.QueryRow(ctx, `SELECT id,owner_id,name,type,description,payload,target_capability,target_worker_id,timeout_seconds,max_retries,priority,enabled,deleted_at,created_at,updated_at FROM tasks WHERE id=$1 AND owner_id=$2`, id, ownerID)
+	row := r.pool.QueryRow(ctx, `SELECT id,owner_id,name,type,description,payload,target_capability,target_worker_id,timeout_seconds,max_retries,priority,enabled,deleted_at,created_at,updated_at FROM tasks WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL`, id, ownerID)
 	var d task.Definition
 	var cap string
 	var workerID *string
@@ -95,12 +95,60 @@ func (r *TaskRepository) GetByTaskID(ctx context.Context, taskID string) (task.D
 	return d, nil
 }
 
+func (r *TaskRepository) SetEnabled(ctx context.Context, ownerID, id string, enabled bool) (task.Definition, error) {
+	ct, err := r.pool.Exec(ctx, `UPDATE tasks SET enabled=$1, updated_at=now() WHERE id=$2 AND owner_id=$3 AND deleted_at IS NULL`, enabled, id, ownerID)
+	if err != nil {
+		return task.Definition{}, fmt.Errorf("set enabled: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return task.Definition{}, repositories.ErrNotFound
+	}
+	return r.GetByID(ctx, ownerID, id)
+}
+
+func (r *TaskRepository) UpdateTask(ctx context.Context, ownerID, id string, name *string, description *string, payload []byte, enabled *bool) (task.Definition, error) {
+	ct, err := r.pool.Exec(ctx, `UPDATE tasks SET name=$1, description=$2, payload=$3, enabled=$4, updated_at=now() WHERE id=$5 AND owner_id=$6 AND deleted_at IS NULL`, name, description, payload, enabled, id, ownerID)
+	if err != nil {
+		return task.Definition{}, fmt.Errorf("update task: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return task.Definition{}, repositories.ErrNotFound
+	}
+	return r.GetByID(ctx, ownerID, id)
+}
+
+func (r *TaskRepository) SoftDelete(ctx context.Context, ownerID, id string) error {
+	ct, err := r.pool.Exec(ctx, `UPDATE tasks SET deleted_at=now(), enabled=false, updated_at=now() WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL`, id, ownerID)
+	if err != nil {
+		return fmt.Errorf("soft delete task: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return repositories.ErrNotFound
+	}
+	return nil
+}
+
 func (r *TaskRepository) List(ctx context.Context, filter repositories.TaskListFilter) (repositories.TaskPage, error) {
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := r.pool.Query(ctx, `SELECT id,owner_id,name,type,description,payload,target_capability,target_worker_id,timeout_seconds,max_retries,priority,enabled,deleted_at,created_at,updated_at FROM tasks WHERE owner_id=$1 ORDER BY created_at DESC LIMIT $2`, filter.OwnerID, limit)
+	query := `SELECT t.id,t.owner_id,t.name,t.type,t.description,t.payload,t.target_capability,t.target_worker_id,t.timeout_seconds,t.max_retries,t.priority,t.enabled,t.deleted_at,t.created_at,t.updated_at,
+		COALESCE(s.type,''),COALESCE(s.expression,''),COALESCE(s.timezone,''),s.run_at,s.next_run_at,s.last_run_at,COALESCE(s.misfire_policy,'')
+		FROM tasks t LEFT JOIN task_schedules s ON s.task_id=t.id WHERE t.owner_id=$1 AND t.deleted_at IS NULL`
+	args := []any{filter.OwnerID}
+	if filter.Enabled != nil {
+		args = append(args, *filter.Enabled)
+		query += fmt.Sprintf(" AND t.enabled=$%d", len(args))
+	}
+	if filter.Type != "" {
+		args = append(args, filter.Type)
+		query += fmt.Sprintf(" AND t.type=$%d", len(args))
+	}
+	args = append(args, limit)
+	query += fmt.Sprintf(" ORDER BY t.created_at DESC LIMIT $%d", len(args))
+
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return repositories.TaskPage{}, err
 	}
@@ -110,14 +158,19 @@ func (r *TaskRepository) List(ctx context.Context, filter repositories.TaskListF
 		var d task.Definition
 		var cap string
 		var workerID *string
-		if err := rows.Scan(&d.ID, &d.OwnerID, &d.Name, &d.Type, &d.Description, &d.Payload, &cap, &workerID, &d.ExecutionPolicy.TimeoutSeconds, &d.ExecutionPolicy.MaxRetries, &d.ExecutionPolicy.Priority, &d.Enabled, &d.DeletedAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
+		var st string
+		var mp string
+		if err := rows.Scan(&d.ID, &d.OwnerID, &d.Name, &d.Type, &d.Description, &d.Payload, &cap, &workerID, &d.ExecutionPolicy.TimeoutSeconds, &d.ExecutionPolicy.MaxRetries, &d.ExecutionPolicy.Priority, &d.Enabled, &d.DeletedAt, &d.CreatedAt, &d.UpdatedAt,
+			&st, &d.Schedule.Expression, &d.Schedule.Timezone, &d.Schedule.RunAt, &d.Schedule.NextRunAt, &d.Schedule.LastRunAt, &mp); err != nil {
 			return repositories.TaskPage{}, err
 		}
 		d.Target.Capability = cap
 		d.Target.WorkerID = workerID
+		d.Schedule.Type = task.ScheduleType(st)
+		d.Schedule.MisfirePolicy = task.MisfirePolicy(mp)
 		items = append(items, d)
 	}
-	return repositories.TaskPage{Items: items}, nil
+	return repositories.TaskPage{Items: items}, rows.Err()
 }
 
 func isUnique(err error) bool {

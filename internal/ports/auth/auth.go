@@ -15,3 +15,12 @@ type Principal struct {
 type Resolver interface {
 	Resolve(ctx context.Context) (Principal, error)
 }
+
+// Store persists principals and resolves bearer tokens.
+//
+// Keeping this out of the HTTP adapter lets Postgres and SQLite share the same
+// auth flow and keeps the inbound layer free of driver-specific SQL.
+type Store interface {
+	ResolveByTokenHash(ctx context.Context, hash string) (Principal, error)
+	EnsureToken(ctx context.Context, principalID, name, kind, tokenHash string) (string, error)
+}

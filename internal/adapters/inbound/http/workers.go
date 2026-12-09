@@ -82,12 +82,12 @@ func (h *WorkersHandler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	out, err := h.workers.Heartbeat(r.Context(), workers.HeartbeatInput{WorkerID: p.ID, Metrics: req.Metrics})
+	out, err := h.workers.Heartbeat(r.Context(), workers.HeartbeatInput{WorkerID: p.ID, Metrics: req.Metrics, CapabilityCatalogVersion: req.CapabilityCatalogVersion})
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.HeartbeatResponse{CancelRequested: out.CancelRequested})
+	writeJSON(w, http.StatusOK, dto.HeartbeatResponse{CancelRequested: out.CancelRequested, CapabilityCatalogVersion: out.CapabilityCatalogVersion, SyncCapabilities: out.SyncCapabilities})
 }
 
 func (h *WorkersHandler) consume(w http.ResponseWriter, r *http.Request) {

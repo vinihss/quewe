@@ -123,6 +123,32 @@ func (r *ExecutionRepository) SetResult(ctx context.Context, execID string, resu
 	return err
 }
 
+func (r *ExecutionRepository) RequestCancel(ctx context.Context, executionID string, requestedAt time.Time) error {
+	_, err := r.pool.Exec(ctx,
+		`UPDATE executions SET cancel_requested_at = COALESCE(cancel_requested_at, $1), updated_at = now() WHERE id = $2 AND status = $3`,
+		requestedAt, executionID, execution.StatusRunning)
+	return err
+}
+
+func (r *ExecutionRepository) ListRunningCancelRequestedByWorker(ctx context.Context, workerID string) ([]string, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id FROM executions WHERE worker_id = $1 AND status = $2 AND cancel_requested_at IS NOT NULL`,
+		workerID, execution.StatusRunning)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (r *ExecutionRepository) SetRedriveCount(ctx context.Context, execID string, count int) error {
 	_, err := r.pool.Exec(ctx, `UPDATE executions SET redrive_count = $1 WHERE id = $2`, count, execID)
 	return err

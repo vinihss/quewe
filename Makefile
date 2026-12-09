@@ -1,13 +1,22 @@
 SERVICE := quewe
 MODULE  := github.com/vinihss/quewe/services/quewe
 
-.PHONY: build run test test-race lint arch-check tidy build-cli
+.PHONY: build run test test-race lint arch-check tidy build-cli build-worker install install-worker
 
 build:
 	go build -o bin/$(SERVICE) ./cmd/$(SERVICE)
+	@ln -sf quewe bin/quewe-cli
+	@ln -sf quewe bin/quewe-worker
 
-build-cli:
-	go build -o bin/quewe-cli ./cmd/quewe-cli
+build-cli: build
+
+build-worker: build
+
+install:
+	./scripts/install.sh
+
+install-worker:
+	./scripts/install-worker.sh
 
 run:
 	go run ./cmd/$(SERVICE)

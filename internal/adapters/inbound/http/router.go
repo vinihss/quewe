@@ -19,8 +19,12 @@ func Mount(api *http.ServeMux, ready ReadyFunc) http.Handler {
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", readyz(ready))
 	mux.Handle("GET /metrics", promhttp.Handler())
+	mux.HandleFunc("GET /openapi.yaml", openapiSpec)
+	mux.HandleFunc("GET /docs", docsUI)
+	mux.HandleFunc("GET /docs/", docsUI)
 
 	return middleware.Chain(mux,
+		middleware.CORS,
 		middleware.RequestID,
 		middleware.Recover,
 		middleware.AccessLog,

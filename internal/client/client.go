@@ -6,24 +6,43 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 )
 
 // Client is a thin HTTP client for the task-service API.
 // It reuses the same DTOs and error envelope as the server.
 type Client struct {
-	BaseURL    string
+	BaseURL     string
 	PrincipalID string
-	HTTP       *http.Client
+	Token       string
+	HTTP        *http.Client
 }
 
 // New creates a client with sensible defaults.
+// If QUEWE_API_TOKEN/QUEWE_TOKEN is set, it is used as Bearer token.
 func New(baseURL, principalID string) *Client {
+	token := os.Getenv("QUEWE_API_TOKEN")
+	if token == "" {
+		token = os.Getenv("QUEWE_TOKEN")
+	}
 	return &Client{
 		BaseURL:     baseURL,
 		PrincipalID: principalID,
+		Token:       token,
 		HTTP:        &http.Client{Timeout: 30 * time.Second},
 	}
+}
+
+// NewWithToken creates a client with an explicit API token.
+func NewWithToken(baseURL, principalID, token string) *Client {
+	if token == "" {
+		token = os.Getenv("QUEWE_API_TOKEN")
+		if token == "" {
+			token = os.Getenv("QUEWE_TOKEN")
+		}
+	}
+	return &Client{BaseURL: baseURL, PrincipalID: principalID, Token: token, HTTP: &http.Client{Timeout: 30 * time.Second}}
 }
 
 // do executes an HTTP request and decodes the JSON response.
@@ -39,7 +58,12 @@ func (c *Client) do(method, path string, body any, out any) error {
 	if err != nil {
 		return fmt.Errorf("new request: %w", err)
 	}
-	req.Header.Set("X-Debug-Principal-Id", c.PrincipalID)
+	if c.PrincipalID != "" {
+		req.Header.Set("X-Debug-Principal-Id", c.PrincipalID)
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -104,9 +128,9 @@ func (c *Client) ListTasks(limit int, cursor string) (map[string]any, error) {
 // CreateTask creates a new task.
 func (c *Client) CreateTask(name, taskType, capability string, scheduleType string, runAt string) (map[string]any, error) {
 	body := map[string]any{
-		"name":     name,
-		"type":     taskType,
-		"target":   map[string]any{"capability": capability},
+		"name":   name,
+		"type":   taskType,
+		"target": map[string]any{"capability": capability},
 		"execution_policy": map[string]any{
 			"timeout_seconds": 300,
 			"max_retries":     0,
@@ -120,6 +144,11 @@ func (c *Client) CreateTask(name, taskType, capability string, scheduleType stri
 	var out map[string]any
 	err := c.do("POST", "/api/v1/tasks", body, &out)
 	return out, err
+}
+
+// CreateTaskRaw creates a task from a full request body.
+func (c *Client) CreateTaskRaw(body map[string]any, out any) error {
+	return c.do("POST", "/api/v1/tasks", body, out)
 }
 
 // GetExecution fetches an execution by ID.
@@ -183,4 +212,53 @@ func (c *Client) CreateGroup(parentExecID, policy string, members []string) (map
 // Health checks service health.
 func (c *Client) Health() error {
 	return c.do("GET", "/healthz", nil, nil)
+}
+
+// CreateToken generates an API token for a principal.
+func (c *Client) CreateToken(principalID, name, kind string) (map[string]any, error) {
+	body := map[string]any{"principal_id": principalID, "name": name, "kind": kind}
+	var out map[string]any
+	err := c.do("POST", "/api/v1/tokens", body, &out)
+	return out, err
+}
+
+// ListCapabilities lists server capability catalog.
+func (c *Client) ListCapabilities() (map[string]any, error) {
+	var out map[string]any
+	err := c.do("GET", "/api/v1/capabilities", nil, &out)
+	return out, err
+}
+
+// GetCapability fetches a capability by name.
+func (c *Client) GetCapability(name string) (map[string]any, error) {
+	var out map[string]any
+	err := c.do("GET", "/api/v1/capabilities/"+name, nil, &out)
+	return out, err
+}
+
+// CreateCapability creates a capability in catalog.
+func (c *Client) CreateCapability(body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := c.do("POST", "/api/v1/capabilities", body, &out)
+	return out, err
+}
+
+// UpdateCapability updates a capability.
+func (c *Client) UpdateCapability(name string, body map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := c.do("PUT", "/api/v1/capabilities/"+name, body, &out)
+	return out, err
+}
+
+// DeleteCapability deletes a capability.
+func (c *Client) DeleteCapability(name string) error {
+	return c.do("DELETE", "/api/v1/capabilities/"+name, nil, nil)
+}
+
+// SyncCapabilities syncs capability contracts for a worker.
+func (c *Client) SyncCapabilities(workerID string, capabilities []string) (map[string]any, error) {
+	body := map[string]any{"worker_id": workerID, "capabilities": capabilities}
+	var out map[string]any
+	err := c.do("POST", "/api/v1/capabilities/sync", body, &out)
+	return out, err
 }

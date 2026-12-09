@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/vinihss/quewe/services/quewe/internal/domain/task"
 	"github.com/vinihss/quewe/services/quewe/internal/ports/repositories"
@@ -37,7 +38,7 @@ func (r *TaskRepository) GetByID(_ context.Context, ownerID, id string) (task.De
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, it := range r.items {
-		if it.ID == id && it.OwnerID == ownerID {
+		if it.ID == id && it.OwnerID == ownerID && it.DeletedAt == nil {
 			return it, nil
 		}
 	}
@@ -55,12 +56,70 @@ func (r *TaskRepository) GetByTaskID(_ context.Context, taskID string) (task.Def
 	return task.Definition{}, repositories.ErrNotFound
 }
 
+func (r *TaskRepository) SetEnabled(_ context.Context, ownerID, id string, enabled bool) (task.Definition, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, it := range r.items {
+		if it.ID == id && it.OwnerID == ownerID && it.DeletedAt == nil {
+			it.Enabled = enabled
+			r.items[i] = it
+			return it, nil
+		}
+	}
+	return task.Definition{}, repositories.ErrNotFound
+}
+
+func (r *TaskRepository) UpdateTask(ctx context.Context, ownerID, id string, name *string, description *string, payload []byte, enabled *bool) (task.Definition, error) {
+	def, err := r.GetByID(ctx, ownerID, id)
+	if err != nil {
+		return task.Definition{}, err
+	}
+	if name != nil {
+		def.Name = *name
+	}
+	if description != nil {
+		def.Description = *description
+	}
+	if len(payload) > 0 {
+		def.Payload = append([]byte(nil), payload...)
+	}
+	if enabled != nil {
+		def.Enabled = *enabled
+	}
+	def.UpdatedAt = time.Now().UTC()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, it := range r.items {
+		if it.ID == id && it.OwnerID == ownerID && it.DeletedAt == nil {
+			r.items[i] = def
+			return def, nil
+		}
+	}
+	r.mu.Unlock()
+	return def, repositories.ErrNotFound
+}
+
+func (r *TaskRepository) SoftDelete(_ context.Context, ownerID, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, it := range r.items {
+		if it.ID == id && it.OwnerID == ownerID && it.DeletedAt == nil {
+			now := it.UpdatedAt
+			it.DeletedAt = &now
+			it.Enabled = false
+			r.items[i] = it
+			return nil
+		}
+	}
+	return repositories.ErrNotFound
+}
+
 func (r *TaskRepository) List(_ context.Context, f repositories.TaskListFilter) (repositories.TaskPage, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var filtered []task.Definition
 	for _, it := range r.items {
-		if it.OwnerID != f.OwnerID {
+		if it.OwnerID != f.OwnerID || it.DeletedAt != nil {
 			continue
 		}
 		if f.Enabled != nil && it.Enabled != *f.Enabled {

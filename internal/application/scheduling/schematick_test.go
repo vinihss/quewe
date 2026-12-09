@@ -55,6 +55,10 @@ func (f *fakeExecRepo) SetResult(context.Context, string, *string, *string, *str
 func (f *fakeExecRepo) SetWorker(context.Context, string, string, int, int) error {
 	return nil
 }
+func (f *fakeExecRepo) RequestCancel(context.Context, string, time.Time) error { return nil }
+func (f *fakeExecRepo) ListRunningCancelRequestedByWorker(context.Context, string) ([]string, error) {
+	return nil, nil
+}
 
 type fakeTx struct{}
 

@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -34,10 +35,10 @@ func (h *ExecutionsBrokerHandler) Register(api *http.ServeMux) {
 }
 
 type FinishInput struct {
-	LeaseGeneration int
-	Success         bool
-	InlineBody      *string
-	ArtifactURI     *string
+	LeaseGeneration int     `json:"lease_generation"`
+	Success         bool    `json:"success"`
+	InlineBody      *string `json:"inline_body,omitempty"`
+	ArtifactURI     *string `json:"artifact_uri,omitempty"`
 }
 
 func (h *ExecutionsBrokerHandler) finish(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +88,39 @@ func (h *ExecutionsBrokerHandler) renew(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func ackResultRef(v any) (inline, artifact *string) {
+	if v == nil {
+		return nil, nil
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, nil
+		}
+		s := string(b)
+		return &s, nil
+	}
+	if a, _ := m["artifact_uri"].(string); strings.TrimSpace(a) != "" {
+		return nil, &a
+	}
+	if ib, ok := m["inline_body"]; ok && ib != nil {
+		switch x := ib.(type) {
+		case string:
+			if strings.TrimSpace(x) != "" {
+				return &x, nil
+			}
+		default:
+			b, err := json.Marshal(x)
+			if err == nil {
+				s := string(b)
+				return &s, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
 func (h *ExecutionsBrokerHandler) ack(w http.ResponseWriter, r *http.Request) {
 	ctx := contextWithRequest(r.Context(), r)
 	_, err := h.principal(ctx)
@@ -100,7 +134,8 @@ func (h *ExecutionsBrokerHandler) ack(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	err = h.consuming.Ack(ctx, consuming.AckInput{ExecutionID: id, LeaseGeneration: req.LeaseGeneration})
+	inline, artifact := ackResultRef(req.Result)
+	err = h.consuming.Ack(ctx, consuming.AckInput{ExecutionID: id, LeaseGeneration: req.LeaseGeneration, Result: consuming.ResultRef{InlineBody: inline, ArtifactURI: artifact}})
 	if err != nil {
 		writeError(w, r, err)
 		return

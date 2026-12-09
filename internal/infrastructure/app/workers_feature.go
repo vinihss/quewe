@@ -13,7 +13,7 @@ func registerWorkersFeature(api *http.ServeMux, deps Dependencies) error {
 		return nil
 	}
 	cs := appconsuming.NewService(deps.Queue, deps.Executions, deps.Tasks, deps.Clock)
-	ws := appworkers.NewService(deps.Workers, deps.Executions, deps.Clock)
+	ws := appworkers.NewService(deps.Workers, deps.Executions, deps.Clock, deps.CapabilitiesRepo)
 	hw := httpadapter.NewWorkersHandler(ws, cs, deps.Auth)
 	hw.Register(api)
 	he := httpadapter.NewExecutionsBrokerHandler(cs, deps.Leasing, deps.Auth)

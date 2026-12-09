@@ -12,11 +12,14 @@ type RegisterWorkerRequest struct {
 }
 
 type HeartbeatRequest struct {
-	Metrics map[string]any `json:"metrics,omitempty"`
+	Metrics                  map[string]any `json:"metrics,omitempty"`
+	CapabilityCatalogVersion string         `json:"capability_catalog_version,omitempty"`
 }
 
 type HeartbeatResponse struct {
-	CancelRequested []string `json:"cancel_requested,omitempty"`
+	CancelRequested          []string `json:"cancel_requested,omitempty"`
+	CapabilityCatalogVersion string   `json:"capability_catalog_version,omitempty"`
+	SyncCapabilities         bool     `json:"sync_capabilities,omitempty"`
 }
 
 type ConsumeRequest struct {

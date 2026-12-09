@@ -26,4 +26,7 @@ type TaskRepository interface {
 	GetByID(ctx context.Context, ownerID, id string) (task.Definition, error)
 	List(ctx context.Context, filter TaskListFilter) (TaskPage, error)
 	GetByTaskID(ctx context.Context, taskID string) (task.Definition, error)
+	SetEnabled(ctx context.Context, ownerID, id string, enabled bool) (task.Definition, error)
+	SoftDelete(ctx context.Context, ownerID, id string) error
+	UpdateTask(ctx context.Context, ownerID, id string, name *string, description *string, payload []byte, enabled *bool) (task.Definition, error)
 }

@@ -14,6 +14,7 @@ import (
 
 	httpadapter "github.com/vinihss/quewe/services/quewe/internal/adapters/inbound/http"
 	"github.com/vinihss/quewe/services/quewe/internal/application/leasing"
+	appscheduling "github.com/vinihss/quewe/services/quewe/internal/application/scheduling"
 	"github.com/vinihss/quewe/services/quewe/internal/infrastructure/config"
 )
 
@@ -24,6 +25,7 @@ type App struct {
 	server         *http.Server
 	cleanup        func()
 	leasingService *leasing.Service
+	scheduler      *appscheduling.Service
 }
 
 // New wires dependencies, features and the HTTP server.
@@ -43,6 +45,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		cfg:            cfg,
 		log:            log,
 		leasingService: deps.Leasing,
+		scheduler:      deps.Scheduler,
 		cleanup:        cleanup,
 		server: &http.Server{
 			Addr:              cfg.HTTPAddr,
@@ -71,7 +74,14 @@ func (a *App) Run(ctx context.Context) error {
 
 	// Start the reaper loop
 	go func() {
-		ticker := time.NewTicker(30 * time.Second)
+		if a.leasingService == nil {
+			return
+		}
+		interval := a.cfg.ReaperInterval
+		if interval <= 0 {
+			interval = 15 * time.Second
+		}
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 
 		for {
@@ -80,11 +90,32 @@ func (a *App) Run(ctx context.Context) error {
 				a.log.Info("reaper loop shutting down")
 				return
 			case <-ticker.C:
-				a.log.Debug("reaper loop tick", "timestamp", time.Now().Format(time.RFC3339))
-				if err := a.leasingService.Reap(ctx, time.Now()); err != nil {
+				if err := a.leasingService.Reap(ctx, time.Now().UTC()); err != nil {
 					a.log.Error("reaper loop error", "error", err)
-				} else {
-					a.log.Debug("reaper loop completed")
+				}
+			}
+		}
+	}()
+
+	// Start the scheduler tick loop
+	go func() {
+		if a.scheduler == nil {
+			return
+		}
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		// initial tick
+		if err := a.scheduler.SchemaTick(ctx, time.Now().UTC()); err != nil {
+			a.log.Error("scheduler tick error", "error", err)
+		}
+		for {
+			select {
+			case <-ctx.Done():
+				a.log.Info("scheduler loop shutting down")
+				return
+			case <-ticker.C:
+				if err := a.scheduler.SchemaTick(ctx, time.Now().UTC()); err != nil {
+					a.log.Error("scheduler tick error", "error", err)
 				}
 			}
 		}

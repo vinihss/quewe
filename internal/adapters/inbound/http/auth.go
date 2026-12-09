@@ -2,12 +2,10 @@ package http
 
 import (
 	"context"
-	"crypto/sha1"
-	"encoding/hex"
-	"fmt"
 	"net/http"
 	"strings"
 
+	"github.com/vinihss/quewe/services/quewe/internal/infrastructure/id"
 	"github.com/vinihss/quewe/services/quewe/internal/ports/auth"
 )
 
@@ -51,26 +49,12 @@ func (r DebugStubAuthResolver) Resolve(ctx context.Context) (auth.Principal, err
 	}
 	// Convert non-UUID debug IDs to deterministic UUIDs so they satisfy
 	// the principals FK constraint in dev mode.
-	uuid := toUUID(id)
+	uuid := id.ToUUID(id)
 	kind := "user"
 	if strings.HasPrefix(id, "worker") {
 		kind = "worker"
 	}
 	return auth.Principal{ID: uuid, Kind: kind}, nil
-}
-
-// toUUID converts an arbitrary string to a deterministic UUID v5 (SHA-1).
-// If the input is already a valid UUID, it is returned as-is.
-func toUUID(s string) string {
-	// Check if already a valid UUID (8-4-4-4-12 hex format).
-	if len(s) == 36 && s[8] == '-' && s[13] == '-' && s[18] == '-' && s[23] == '-' {
-		return s
-	}
-	h := sha1.Sum([]byte(s))
-	hexStr := hex.EncodeToString(h[:])
-	// Format as UUID: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-	return fmt.Sprintf("%s-%s-%s-%s-%s",
-		hexStr[0:8], hexStr[8:12], hexStr[12:16], hexStr[16:20], hexStr[20:32])
 }
 
 // FailClosedAuthResolver requires Authorization: Bearer but performs no token

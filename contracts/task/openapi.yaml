@@ -1,0 +1,277 @@
+openapi: 3.0.1
+info:
+  title: Quewe API
+  description: Workflow orchestration system API
+  version: 0.1.0
+  contact:
+    name: Quewe
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8087/api/v1
+    description: Quewe API server
+paths:
+  /healthz:
+    get:
+      summary: Liveness check
+      operationId: healthz
+      responses:
+        '200':
+          description: OK
+  /readyz:
+    get:
+      summary: Readiness check
+      operationId: readyz
+      responses:
+        '200':
+          description: Ready
+        '503':
+          description: Service unavailable
+  /workers:
+    get:
+      summary: List workers
+      operationId: listWorkers
+      responses:
+        '200':
+          description: List of workers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Worker'
+  /workers/{id}:
+    get:
+      summary: Get worker
+      operationId: getWorker
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Worker details
+  /workers/register:
+    post:
+      summary: Register worker
+      operationId: registerWorker
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterWorkerRequest'
+      responses:
+        '200':
+          description: Registered worker
+  /tasks:
+    get:
+      summary: List tasks
+      operationId: listTasks
+      responses:
+        '200':
+          description: List of tasks
+    post:
+      summary: Create task
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+      responses:
+        '201':
+          description: Created task
+  /tasks/{id}:
+    get:
+      summary: Get task
+      operationId: getTask
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Task details
+    patch:
+      summary: Update task enabled
+      operationId: updateTaskEnabled
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated task
+    put:
+      summary: Update task
+      operationId: updateTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                payload:
+                  type: object
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated task
+    delete:
+      summary: Delete task
+      operationId: deleteTask
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deleted task
+  /capabilities:
+    get:
+      summary: List capabilities
+      operationId: listCapabilities
+      responses:
+        '200':
+          description: List of capabilities
+    post:
+      summary: Create capability
+      operationId: createCapability
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCapabilityRequest'
+      responses:
+        '201':
+          description: Created capability
+    put:
+      summary: Update capability
+      operationId: updateCapability
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+      responses:
+        '200':
+          description: Updated capability
+    delete:
+      summary: Delete capability
+      operationId: deleteCapability
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deleted capability
+  /executions:
+    get:
+      summary: List executions
+      operationId: listExecutions
+      responses:
+        '200':
+          description: List of executions
+components:
+  schemas:
+    Worker:
+      type: object
+      properties:
+        worker_id:
+          type: string
+        hostname:
+          type: string
+        version:
+          type: string
+        status:
+          type: string
+        concurrency:
+          type: integer
+        capabilities:
+          type: array
+          items:
+            type: string
+    RegisterWorkerRequest:
+      type: object
+      required:
+        - hostname
+        - version
+        - concurrency
+        - capabilities
+      properties:
+        hostname:
+          type: string
+        version:
+          type: string
+        concurrency:
+          type: integer
+        capabilities:
+          type: array
+          items:
+            type: string
+    CreateTaskRequest:
+      type: object
+      required:
+        - name
+        - type
+        - target
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        description:
+          type: string
+        payload:
+          type: object
+        target:
+          type: object
+          required:
+            - capability
+          properties:
+            capability:
+              type: string
+            worker_id:
+              type: string
+        execution_policy:
+          type: object
+          properties:
+            timeout_seconds:
+              type: integer
+            max_retries:
+              type: integer
+            priority:
+              type: integer
+        schedule:
+          type: object
+  YAML 1.2
